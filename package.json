@@ -1,0 +1,35 @@
+{
+  "name": "guardrails-gate",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "setup:tools": "bash scripts/fetch-tools.sh",
+    "pack:semgrep-rules": "bash scripts/pack-semgrep-rules.sh",
+    "db:migrate": "node src/cli/migrate.ts",
+    "worker": "node src/cli/worker.ts",
+    "submit": "node src/cli/submit.ts",
+    "update:vuln-db": "bash scripts/update-vuln-db.sh",
+    "audit:verify": "node src/audit/verify-cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:container": "GATE_CONTAINER_TESTS=1 vitest run"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
+    "embedded-postgres": "^19.0.0-beta.20",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "yazl": "^3.3.1"
+  }
+}

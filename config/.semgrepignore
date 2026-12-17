@@ -1,0 +1,2 @@
+# Deliberately empty. Semgrep runs from this folder, so this replaces its built-in ignore list, which
+# silently skips tests, node_modules and more.

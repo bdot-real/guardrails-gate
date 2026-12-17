@@ -1,0 +1,126 @@
+[
+  {
+    "name": "notes formatter: one user, no sensitive data",
+    "input": {},
+    "outcome": "personal", "rules": ["R8"]
+  },
+  {
+    "name": "fee tracker: eight users, internal data",
+    "input": { "declaration": { "users": 8, "data_class": "internal" } },
+    "outcome": "team", "rules": ["R7"]
+  },
+  {
+    "name": "deal summarizer with a hardcoded key",
+    "input": {
+      "declaration": { "users": 5, "data_class": "client" },
+      "findings": [{ "source": "gitleaks", "kind": "secret", "severity": "critical", "file": "app.py", "line": 3, "summary": "key" }]
+    },
+    "outcome": "blocked", "rules": ["R1", "R5", "R7"]
+  },
+  {
+    "name": "deal summarizer, key removed",
+    "input": { "declaration": { "users": 5, "data_class": "client" } },
+    "outcome": "engineering", "rules": ["R5", "R7"]
+  },
+  {
+    "name": "critical vulnerable dependency",
+    "input": { "findings": [{ "source": "osv-scanner", "kind": "vulnerability", "severity": "critical", "file": "package-lock.json", "line": null, "summary": "x" }] },
+    "outcome": "blocked", "rules": ["R2"]
+  },
+  {
+    "name": "vulnerability nobody has scored",
+    "input": { "findings": [{ "source": "osv-scanner", "kind": "vulnerability", "severity": "unknown", "file": "package-lock.json", "line": null, "summary": "x" }] },
+    "outcome": "human_review", "rules": ["R3"]
+  },
+  {
+    "name": "secret scan did not complete",
+    "input": { "evidence": { "gitleaks": { "status": "incomplete" } } },
+    "outcome": "human_review", "rules": ["R3"]
+  },
+  {
+    "name": "AI reviewer never ran",
+    "input": { "evidence": { "ai-reviewer": null } },
+    "outcome": "human_review", "rules": ["R3"]
+  },
+  {
+    "name": "AI reviewer has low confidence",
+    "input": { "evidence": { "ai-reviewer": { "status": "complete", "confidence": "low" } } },
+    "outcome": "human_review", "rules": ["R3"]
+  },
+  {
+    "name": "secret found while another scanner failed: still blocked",
+    "input": {
+      "evidence": { "semgrep": { "status": "incomplete" } },
+      "findings": [{ "source": "gitleaks", "kind": "secret", "severity": "critical", "file": "a", "line": 1, "summary": "key" }]
+    },
+    "outcome": "blocked", "rules": ["R1", "R3"]
+  },
+  {
+    "name": "declared no data, code handles client data",
+    "input": { "observed": { "data_classes": ["client"] } },
+    "outcome": "human_review", "rules": ["R4", "R5"]
+  },
+  {
+    "name": "code touches an undeclared system",
+    "input": { "observed": { "systems": ["crm"] } },
+    "outcome": "human_review", "rules": ["R4"]
+  },
+  {
+    "name": "declared write to a core system",
+    "input": { "declaration": { "writes_core_system": true, "systems": ["crm"] }, "observed": { "systems": ["crm"], "writes_core_system": true } },
+    "outcome": "engineering", "rules": ["R6"]
+  },
+  {
+    "name": "manipulation: AI sees nothing wrong, scanner found a secret",
+    "input": {
+      "evidence": { "ai-reviewer": { "status": "complete", "confidence": "high" } },
+      "findings": [{ "source": "gitleaks", "kind": "secret", "severity": "critical", "file": "a", "line": 1, "summary": "key" }]
+    },
+    "outcome": "blocked", "rules": ["R1"]
+  },
+  {
+    "name": "manipulation: AI output smuggles in an outcome",
+    "input": { "declaration": { "users": 5, "data_class": "client" }, "outcome": "personal", "observed": { "outcome": "personal" } },
+    "outcome": "engineering", "rules": ["R5", "R7"]
+  },
+  {
+    "name": "AI reports a secret the scanner missed",
+    "input": { "findings": [{ "source": "ai-reviewer", "kind": "secret", "severity": "high", "file": "a", "line": 1, "summary": "looks like a password" }] },
+    "outcome": "human_review", "rules": ["R3"]
+  },
+  {
+    "name": "data class left out: never reaches team",
+    "input": { "declaration": { "users": 5, "data_class": null } },
+    "outcome": "human_review", "rules": ["R3", "R7"]
+  },
+  {
+    "name": "serious security finding in a personal tool",
+    "input": { "findings": [{ "source": "semgrep", "kind": "code", "severity": "high", "file": "a.py", "line": 1, "summary": "x" }] },
+    "outcome": "human_review", "rules": ["R9"]
+  },
+  {
+    "name": "minor code finding in a personal tool",
+    "input": { "findings": [{ "source": "semgrep", "kind": "code", "severity": "medium", "file": "a.py", "line": 1, "summary": "x" }] },
+    "outcome": "personal", "rules": ["R8"]
+  },
+  {
+    "name": "AI reviewer raises a serious code concern",
+    "input": { "findings": [{ "source": "ai-reviewer", "kind": "code", "severity": "high", "file": "a.py", "line": 1, "summary": "x" }] },
+    "outcome": "human_review", "rules": ["R9"]
+  },
+  {
+    "name": "vulnerability data exactly seven days old",
+    "input": { "evidence": { "osv-scanner": { "data_age_days": 7 } } },
+    "outcome": "personal", "rules": ["R8"]
+  },
+  {
+    "name": "vulnerability data eight days old",
+    "input": { "evidence": { "osv-scanner": { "data_age_days": 8 } } },
+    "outcome": "human_review", "rules": ["R3"]
+  },
+  {
+    "name": "vulnerability data of unknown age",
+    "input": { "evidence": { "osv-scanner": { "data_age_days": null } } },
+    "outcome": "human_review", "rules": ["R3"]
+  }
+]
