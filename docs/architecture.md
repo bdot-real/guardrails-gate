@@ -7,7 +7,7 @@ flowchart TD
   P[Submission portal] --> I[Intake: snapshot and hash]
   I --> Q[(Postgres job table)]
   Q --> S[Scanners: code-audit-kit image, no network]
-  Q --> A[AI reviewer: no tools]
+  S -->|secret scan complete and clean| A[AI reviewer: no tools]
   S --> E[Evidence record]
   A --> E
   E --> O[Policy engine: OPA]
@@ -35,7 +35,7 @@ flowchart TD
 
 1. **Submit.** The person uploads a zip or links a repo, then declares purpose, audience, data class and systems touched.
 2. **Snapshot.** Intake checks size and paths, stores the files and records a SHA-256 content hash.
-3. **Gather evidence.** Scanners and the AI reviewer run separately. Neither can approve anything.
+3. **Gather evidence.** The scanners run first. The AI reviewer runs only after a complete secret scan that found nothing. Neither can approve anything.
 4. **Decide.** OPA receives the declaration and evidence, and returns an outcome plus every rule that matched.
 5. **Act.** The outcome goes to the submitter, a reviewer or engineering.
 6. **Record.** Each step appends to the audit log.
@@ -67,11 +67,41 @@ Semgrep took about 50 seconds per submission, nearly all of it parsing YAML rule
 
 ## Worker
 
-- Each submission queues three scans. The last one to finish queues the decision.
+- Each submission queues three scans. A clean secret scan queues the AI review. The last of these to finish queues the decision.
 - Before each scan the worker re-hashes the stored files. If they are not what was submitted, they are not scanned.
 - A failure that may pass, such as Docker being down, gets three attempts with a growing wait. One that cannot change, such as an unpinned dependency, gets one.
 - If a worker dies on every attempt, the job is closed as incomplete evidence, so every submission still reaches a decision.
 - The decision stores its full policy input, so it can be replayed.
+
+## AI reviewer
+
+It is off unless the worker has `GATE_AI_REVIEW=claude`. It makes one Claude API call with no tools and a fixed answer format that has no place for a rating.
+
+| Files | What happens |
+|---|---|
+| Source code, and manifests such as `package.json` and `requirements.txt` | Sent, with their paths |
+| Lockfiles, readme, licence, styles, fonts, images | Not sent, and not treated as a gap |
+| Everything else, such as CSV, Excel, JSON, text, `.env` and notebooks | Not sent, not even the name. A person must check them, so the review is incomplete |
+
+- Nothing is sent if the secret scan failed or found anything. The worker checks this when it queues the review and again just before sending.
+- The declaration is not sent, because a purpose can name a client.
+- Each file must still match the hash that was scanned. Over 500 KB of source goes to a person; nothing is cut short.
+- The answer is rejected if it breaks the format, or cites a file or line that was not sent.
+- Systems come from one fixed list, `src/systems.ts`, for both the submitter and the reviewer. Otherwise R4 would fire on wording.
+- A refusal goes to human review. There is no fallback to another model, because the known answers would not cover it.
+- The prompt version is a hash of the prompt, answer format, model and effort, so it cannot go stale.
+
+## Portal
+
+React pages in `web/`, served with a small JSON API by `src/portal/`.
+
+- Submitters see only their own tools. Reviewers see every tool and the audit log.
+- Sign-off is for `team` and `human_review` results only, once, with a reason, on the newest version, and never on your own tool. The database enforces all of these except the newest-version check.
+- A reviewer settles only what they were asked. If the tool also matched an engineering rule, approving it sends it to engineering, not into use.
+- Reviewers see which files changed since the last version, but not a line-by-line diff yet.
+- Reviewers can download the stored files, except when a secret was found. Files are never shown as pages, because a submitted page could run scripts.
+- The brief is built from stored records. No model writes it.
+- Requests from other sites or host names are refused, because there is no sign-in to protect.
 
 ## Data model
 
@@ -82,6 +112,7 @@ Semgrep took about 50 seconds per submission, nearly all of it parsing YAML rule
 | `job` | id, version_id, kind, state, attempts, locked_until |
 | `evidence` | version_id, tool, status, reason, data_updated_at |
 | `finding` | id, version_id, source, tool, severity, confidence, file, line, summary |
+| `review` | version_id, summary, confidence, observations, sent files and hashes, model_version, prompt_version |
 | `decision` | id, version_id, outcome, matched_rules, reasons, input, policy_version, model_version, prompt_version |
 | `signoff` | id, decision_id, reviewer, verdict, reason |
 | `audit_event` | seq, at, actor, action, subject, payload_hash, prev_hash, hash |

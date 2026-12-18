@@ -4,7 +4,7 @@
 |---|---|---|
 | 1 | Which cloud and identity provider would production use? | Hosting, sign-in |
 | 2 | Which AI and low-code platforms do staff use, and can they export source? | Intake |
-| 3 | Is there an approved model provider, and what may be sent to it? | AI reviewer |
+| 3 | Claude API is the choice for the demo, with invented tools only. Is it approved for real submissions, and what may be sent to it? | Real use of the AI reviewer |
 | 4 | Who owns the rules: engineering, security or the business? | Policy changes |
 | 5 | Which data classes already exist? | R5, R7 |
 | 6 | What can an approval unlock, such as hosting or data access? | Enforcement |
