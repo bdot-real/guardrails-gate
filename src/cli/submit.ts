@@ -9,6 +9,7 @@ import pg from "pg";
 import { IntakeError } from "../intake/intake.ts";
 import { submit } from "../intake/submit.ts";
 import type { DataClass } from "../policy/decide.ts";
+import type { System } from "../systems.ts";
 
 const { values: v, positionals: [file] } = parseArgs({
   allowPositionals: true,
@@ -31,7 +32,7 @@ try {
   const { submissionId, versionId } = await submit(pool, data, v.submitter, await readFile(file), v.submission
     ? { submissionId: v.submission }
     : {
-      purpose: v.purpose!, users, dataClass: v["data-class"] as DataClass, systems: v.system,
+      purpose: v.purpose!, users, dataClass: v["data-class"] as DataClass, systems: v.system as System[], // submit() refuses unknown names
       writesCoreSystem: v["writes-core-system"], clientFacingOutput: v["client-facing"],
     });
   console.log(`submission ${submissionId}`);
@@ -43,6 +44,9 @@ try {
       const { rows } = await pool.query(
         "SELECT file, line, summary FROM finding WHERE version_id = $1 AND severity IN ('critical', 'high', 'unknown') ORDER BY file, line", [versionId]);
       for (const f of rows) console.log(`  ${f.file}${f.line ? `:${f.line}` : ""}  ${f.summary}`);
+      const { rows: [review] } = await pool.query("SELECT summary, observations FROM review WHERE version_id = $1", [versionId]);
+      if (review) console.log(`AI summary: ${review.summary}`);
+      for (const o of review?.observations ?? []) console.log(`  ${o.file}${o.line ? `:${o.line}` : ""}  ${o.fact}: ${o.why}`);
       break;
     }
     await sleep(500);

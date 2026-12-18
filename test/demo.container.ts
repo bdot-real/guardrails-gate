@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { verifyLog } from "../src/audit/log.ts";
 import { startPostgres } from "./postgres.ts";
+import { DEMO, type Sample, summarizer } from "./samples.ts";
 import { type Entry, fakeAwsKey, zip } from "./zip.ts";
 
 // docs/demo-script.md, through the real commands and the real scanners.
@@ -41,23 +42,19 @@ async function submit(name: string, entries: Entry[], args: string[]) {
   return { out, seconds, id: /submission (\S+)/.exec(out)![1]! };
 }
 
+// With GATE_AI_REVIEW=claude this calls the real API. Otherwise the missing review holds back all that is not blocked.
 it("runs the four demo submissions", async () => {
-  const notes = await submit("notes formatter", [["notes.py", "def tidy(text):\n    return text.strip()\n"]],
-    ["--purpose", "Tidy meeting notes", "--users", "1", "--data-class", "none"]);
-  const fees = await submit("fee tracker", [["fees.py", "def total(fees):\n    return sum(fees)\n"], ["requirements.txt", "openpyxl==3.1.5\n"]],
-    ["--purpose", "Track fees", "--users", "8", "--data-class", "internal"]);
-  const summarizer = (key: string): Entry[] => [["summarize.py", `import os\n\nAPI_KEY = ${key}\n\n\ndef summarize(deal):\n    return deal[:200]\n`]];
-  const deal = await submit("deal summarizer", summarizer(`"${fakeAwsKey()}"`), ["--purpose", "Summarize deals", "--users", "5", "--data-class", "client"]);
-  const fixed = await submit("deal summarizer, key removed", summarizer('os.environ["API_KEY"]'), ["--submission", deal.id]);
+  const ai = process.env.GATE_AI_REVIEW === "claude";
+  const args = ({ to }: Sample) => ["--purpose", to.purpose, "--users", String(to.users), "--data-class", to.dataClass, ...to.systems.flatMap((s) => ["--system", s])];
+  const notes = await submit("notes formatter", DEMO.notes.files, args(DEMO.notes));
+  const fees = await submit("fee tracker", DEMO.fees.files, args(DEMO.fees));
+  const deal = await submit("deal summarizer", summarizer(`"${fakeAwsKey()}"`), args(DEMO.deal));
+  const fixed = await submit("deal summarizer, key removed", DEMO.deal.files, ["--submission", deal.id]);
 
-  // Until the AI reviewer exists, R3 holds everything that is not blocked for a human.
-  const onlyAiMissing = /R3: (?!no complete evidence from ai-reviewer)/;
-  for (const r of [notes, fees, fixed]) {
-    expect(r.out).toMatch(/human_review/);
-    expect(r.out).not.toMatch(onlyAiMissing);
+  for (const [r, sample] of [[notes, DEMO.notes], [fees, DEMO.fees], [fixed, DEMO.deal]] as const) {
+    expect(r.out.split("\n")[1]).toBe(ai ? sample.outcome : "human_review");
+    if (!ai) expect(r.out).not.toMatch(/R3: (?!no complete evidence from ai-reviewer)|R9/);
   }
-  expect(fees.out).toMatch(/R7/);
-  expect(deal.out).toMatch(/blocked[^]*R1: exposed secret[^]*summarize\.py:3/);
-  expect(fixed.out).toMatch(/R5/);
-  expect(await verifyLog(db.owner)).toMatchObject({ ok: true, count: 20 });
+  expect(deal.out).toMatch(/blocked[^]*R1: exposed secret[^]*summarize\.py:4/);
+  expect(await verifyLog(db.owner)).toMatchObject({ ok: true, count: 24 });
 });

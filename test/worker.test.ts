@@ -6,6 +6,7 @@ import { verifyLog } from "../src/audit/log.ts";
 import { type Declaration, snapshotPath, submit } from "../src/intake/submit.ts";
 import { claim, MAX_ATTEMPTS } from "../src/jobs/queue.ts";
 import { decide } from "../src/policy/decide.ts";
+import { type ReviewRecord, reviewOff } from "../src/reviewer/review.ts";
 import type { ScanResult } from "../src/scanners/reports.ts";
 import { type Context, runOnce, runWorker } from "../src/worker/worker.ts";
 import { startPostgres } from "./postgres.ts";
@@ -23,11 +24,16 @@ beforeEach(async () => {
 
 const notes: Declaration = { purpose: "notes", users: 1, dataClass: "none", systems: [], writesCoreSystem: false, clientFacingOutput: false };
 const ok = (tool: ScanResult["tool"]) => async (): Promise<ScanResult> => ({ tool, status: "complete", findings: [] });
+const reviewed = (over: Partial<ReviewRecord> = {}) => async (): Promise<ScanResult> => ({
+  tool: "ai-reviewer", status: "complete", findings: [],
+  review: { summary: "Tidies notes.", confidence: "high", observations: [], modelVersion: "model-1", promptVersion: "prompt-1", sent: [], ...over },
+});
 const ctx = (scans: Partial<Context["scans"]> = {}): Context => ({
   pool: db.app, data, retryDelaySeconds: 0,
   scans: {
     scan_secrets: ok("gitleaks"), scan_code: ok("semgrep"),
     scan_dependencies: async () => ({ tool: "osv-scanner", status: "complete", findings: [], dbUpdatedAt: new Date().toISOString() }),
+    review_ai: reviewed(),
     ...scans,
   },
 });
@@ -37,14 +43,14 @@ const decisions = async () => (await db.app.query("SELECT * FROM decision")).row
 const evidence = async (tool: string) => (await db.app.query("SELECT * FROM evidence WHERE tool = $1", [tool])).rows[0];
 
 describe("worker", () => {
-  it("takes a submission to one decision, with only the AI reviewer missing", async () => {
+  it("takes a clean submission to one decision that can be replayed", async () => {
     await send();
     await drain(ctx());
     const [d, ...more] = await decisions();
     expect(more).toEqual([]);
-    expect(d).toMatchObject({ outcome: "human_review", matched_rules: ["R3"], reasons: [{ reason: "no complete evidence from ai-reviewer" }] });
+    expect(d).toMatchObject({ outcome: "personal", matched_rules: ["R8"], model_version: "model-1", prompt_version: "prompt-1" });
     expect((await decide(d.input)).outcome).toBe(d.outcome); // replays from what was stored
-    expect(await verifyLog(db.owner)).toMatchObject({ ok: true, count: 5 }); // submitted, three scans, decided
+    expect(await verifyLog(db.owner)).toMatchObject({ ok: true, count: 6 }); // submitted, three scans, reviewed, decided
   });
 
   it("decides exactly once when scans finish together", async () => {
@@ -55,7 +61,7 @@ describe("worker", () => {
     stop.abort();
     await running;
     expect(new Set((await decisions()).map((d) => d.version_id)).size).toBe(8);
-    expect(await verifyLog(db.owner)).toMatchObject({ ok: true, count: 40 });
+    expect(await verifyLog(db.owner)).toMatchObject({ ok: true, count: 48 });
   });
 
   it("blocks on a secret, and a new version is judged on its own", async () => {
@@ -65,7 +71,7 @@ describe("worker", () => {
     expect(await decisions()).toMatchObject([{ version_id: versionId, outcome: "blocked", matched_rules: ["R1", "R3"] }]);
     const second = await send([["a.py", "2"]], { submissionId });
     await drain(ctx());
-    expect((await decisions()).find((d) => d.version_id === second.versionId)).toMatchObject({ outcome: "human_review" });
+    expect((await decisions()).find((d) => d.version_id === second.versionId)).toMatchObject({ outcome: "personal" });
   });
 
   it("retries a failure that may pass, and records only the final result", async () => {
@@ -89,12 +95,54 @@ describe("worker", () => {
     expect(await decisions()).toMatchObject([{ outcome: "human_review" }]);
   });
 
-  it.each(["scan_code", "decide"])("still decides when the worker dies on every %s attempt", async (kind) => {
+  it.each(["scan_secrets", "scan_code", "review_ai", "decide"])("still decides when the worker dies on every %s attempt", async (kind) => {
     await send();
-    if (kind === "decide") for (let i = 0; i < 3; i++) await runOnce(ctx());
+    const before = { review_ai: 3, decide: 4 }[kind] ?? 0;
+    for (let i = 0; i < before; i++) await runOnce(ctx());
     await db.owner.query("UPDATE job SET state = 'running', attempts = $2, locked_until = now() - interval '1 s' WHERE kind = $1", [kind, MAX_ATTEMPTS]);
     await drain(ctx());
     expect(await decisions()).toMatchObject([{ outcome: "human_review" }]);
+  });
+
+  it("sends nothing to the AI reviewer unless the secret scan is complete and clean", async () => {
+    const leak = { source: "gitleaks", kind: "secret", severity: "critical", file: "a.py", line: 1, summary: "key" } as const;
+    const bad: [ScanResult, RegExp][] = [
+      [{ tool: "gitleaks", status: "complete", findings: [leak] }, /contains a secret/],
+      [{ tool: "gitleaks", status: "incomplete", reason: "no canary", findings: [] }, /scan is incomplete/],
+    ];
+    for (const [i, [result, reason]] of bad.entries()) {
+      const { versionId } = await send([["a.py", `leak${i}`]]);
+      let sent = false;
+      const c = ctx({ scan_secrets: async () => result, review_ai: async () => { sent = true; return reviewed()(); } });
+      await drain(c);
+      const row = async () => (await db.app.query("SELECT reason FROM evidence WHERE tool = 'ai-reviewer' AND version_id = $1", [versionId])).rows[0];
+      expect((await row()).reason).toMatch(reason);
+      expect((await decisions()).filter((d) => d.version_id === versionId)).toHaveLength(1);
+      expect(sent).toBe(false);
+    }
+  });
+
+  it("checks the secret scan again when the review job runs", async () => {
+    const { versionId } = await send();
+    await db.owner.query("INSERT INTO job (version_id, kind, created_at) VALUES ($1, 'review_ai', now() - interval '1 h')", [versionId]);
+    let sent = false;
+    await runOnce(ctx({ review_ai: async () => { sent = true; return reviewed()(); } }));
+    expect(sent).toBe(false);
+    expect(await evidence("ai-reviewer")).toMatchObject({ status: "incomplete", reason: expect.stringMatching(/scan is incomplete/) });
+  });
+
+  it("feeds what the AI saw into the rules, and keeps its words", async () => {
+    await send();
+    const observations = [{ fact: "uses_client_data", file: "a.py", line: 1, why: "reads deal terms" }, { fact: "uses_system:crm", file: "a.py", line: 1, why: "calls the CRM" }] as const;
+    await drain(ctx({ review_ai: reviewed({ observations: [...observations] }) }));
+    expect(await decisions()).toMatchObject([{ outcome: "human_review", matched_rules: ["R4", "R5"], input: { observed: { data_classes: ["client"], systems: ["crm"] } } }]);
+    expect((await db.app.query("SELECT * FROM review")).rows).toMatchObject([{ summary: "Tidies notes.", observations }]);
+  });
+
+  it("sends everything to a human while the AI reviewer is off", async () => {
+    await send();
+    await drain(ctx({ review_ai: reviewOff }));
+    expect(await decisions()).toMatchObject([{ outcome: "human_review", matched_rules: ["R3"] }]);
   });
 
   it("does not scan stored files that were altered", async () => {
@@ -133,6 +181,10 @@ describe("submit", () => {
     expect((await db.app.query("SELECT * FROM submission")).rows).toEqual([]);
     expect(await readdir(join(data, "snapshots"))).toEqual([]);
     expect(await db.app.connect().then(async (c) => { try { return await claim(c); } finally { c.release(); } })).toBeNull();
+  });
+
+  it("refuses a system name that is not on the list", async () => {
+    await expect(send(undefined, { ...notes, systems: ["Salesforce" as never] })).rejects.toThrow(/Unknown system: Salesforce\. Choose from: .*crm/);
   });
 
   it("refuses an unchanged version, and someone else's submission", async () => {

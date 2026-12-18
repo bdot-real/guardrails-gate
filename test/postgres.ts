@@ -35,8 +35,8 @@ export async function startPostgres() {
   const url = `postgres://app:test@127.0.0.1:${port}/postgres`;
   const app = new pg.Pool({ connectionString: url, max: 20 });
   return {
-    owner, app, url,
-    reset: () => owner.query("TRUNCATE submission, version, job, evidence, finding, decision, signoff, audit_event"),
+    owner, app, url, dir,
+    reset: () => owner.query("TRUNCATE submission, version, job, evidence, finding, decision, signoff, audit_event, review"),
     stop: async () => {
       await app.end();
       await owner.end();

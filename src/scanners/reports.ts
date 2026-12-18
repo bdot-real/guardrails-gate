@@ -1,7 +1,15 @@
 import type { Finding, Severity, Source } from "../policy/decide.ts";
+import type { ReviewRecord } from "../reviewer/review.ts";
 import { CANARY_PATH } from "./secrets-repo.ts";
 
-export type ScanResult = { tool: Source; findings: Finding[]; /** Age of vulnerability data (ADR 0004). */ dbUpdatedAt?: string } & (
+export type ScanResult = {
+  tool: Source;
+  findings: Finding[];
+  /** Age of vulnerability data (ADR 0004). */
+  dbUpdatedAt?: string;
+  /** Only the AI reviewer sets this. */
+  review?: ReviewRecord;
+} & (
   | { status: "complete" }
   | { status: "incomplete"; reason: string; /** True if another attempt might succeed. */ retryable?: boolean }
 );

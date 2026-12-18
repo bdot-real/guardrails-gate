@@ -48,6 +48,16 @@
     "outcome": "human_review", "rules": ["R3"]
   },
   {
+    "name": "AI reviewer gave no confidence",
+    "input": { "evidence": { "ai-reviewer": { "confidence": null } } },
+    "outcome": "human_review", "rules": ["R3"]
+  },
+  {
+    "name": "AI reviewer ran but some files were withheld",
+    "input": { "evidence": { "ai-reviewer": { "status": "incomplete", "confidence": "high" } } },
+    "outcome": "human_review", "rules": ["R3"]
+  },
+  {
     "name": "secret found while another scanner failed: still blocked",
     "input": {
       "evidence": { "semgrep": { "status": "incomplete" } },

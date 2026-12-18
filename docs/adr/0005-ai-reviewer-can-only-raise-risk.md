@@ -10,7 +10,7 @@ Scanners miss intent, such as what a tool does with client data. A model can des
 
 ## Decision
 
-We will give the AI reviewer no tools and require output that matches a fixed schema. Its findings can move a tool to a stricter outcome, never a looser one. It runs only after secret scanning and redaction succeed.
+We will give the AI reviewer no tools and require output that matches a fixed schema. Its findings can move a tool to a stricter outcome, never a looser one. It runs only after secret scanning completes and finds nothing; otherwise nothing is sent.
 
 ## Consequences
 

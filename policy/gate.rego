@@ -1,7 +1,7 @@
 # Policy rules R1-R9. The written version is docs/policy-rules.md; keep the two in step.
 package gate
 
-version := "0.2.0"
+version := "0.3.0"
 
 # Vulnerability data older than this many days no longer counts.
 max_data_age_days := 7
@@ -76,8 +76,9 @@ restrictive contains {"rule": "R3", "outcome": "human_review", "reason": "vulner
 	f.severity == "unknown"
 }
 
-restrictive contains {"rule": "R3", "outcome": "human_review", "reason": "AI reviewer reported low confidence"} if {
-	input.evidence["ai-reviewer"].confidence == "low"
+restrictive contains {"rule": "R3", "outcome": "human_review", "reason": "AI reviewer reported low confidence, or none"} if {
+	source_complete("ai-reviewer")
+	not confident
 }
 
 restrictive contains {"rule": "R3", "outcome": "human_review", "reason": "AI reviewer reported a secret or vulnerability the scanners did not"} if {
@@ -155,6 +156,8 @@ fresh_data if {
 	age >= 0
 	age <= max_data_age_days
 }
+
+confident if input.evidence["ai-reviewer"].confidence in {"medium", "high"}
 
 source_complete(s) if input.evidence[s].status == "complete"
 

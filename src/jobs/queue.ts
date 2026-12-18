@@ -1,7 +1,9 @@
 import type { ClientBase } from "pg";
 
 export const SCAN_JOBS = ["scan_secrets", "scan_code", "scan_dependencies"] as const;
-export type ScanJob = (typeof SCAN_JOBS)[number];
+/** Queued by the worker, and only once the secret scan is complete and found nothing. */
+export const REVIEW_JOB = "review_ai";
+export type ScanJob = (typeof SCAN_JOBS)[number] | typeof REVIEW_JOB;
 export type JobKind = ScanJob | "decide";
 export interface Job { id: string; version_id: string; kind: JobKind; attempts: number }
 

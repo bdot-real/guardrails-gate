@@ -5,13 +5,14 @@ import { appendAudit } from "../audit/log.ts";
 import { inTransaction } from "../db.ts";
 import { enqueue, SCAN_JOBS } from "../jobs/queue.ts";
 import type { DataClass } from "../policy/decide.ts";
+import { SYSTEM_NAMES, type System } from "../systems.ts";
 import { hashTree, IntakeError, intakeZip } from "./intake.ts";
 
 export interface Declaration {
   purpose: string;
   users: number;
   dataClass: DataClass;
-  systems: string[];
+  systems: System[];
   writesCoreSystem: boolean;
   clientFacingOutput: boolean;
 }
@@ -25,6 +26,8 @@ export const snapshotPath = (data: string, contentHash: string) => join(data, "s
 export async function submit(
   pool: Pool, data: string, submitter: string, zip: Buffer, to: Declaration | { submissionId: string },
 ): Promise<{ submissionId: string; versionId: string; contentHash: string }> {
+  const unknown = "systems" in to ? to.systems.filter((s) => !SYSTEM_NAMES.includes(s)) : [];
+  if (unknown.length > 0) throw new IntakeError(`Unknown system: ${unknown.join(", ")}. Choose from: ${SYSTEM_NAMES.join(", ")}.`);
   await mkdir(join(data, "snapshots"), { recursive: true });
   const incoming = await mkdtemp(join(data, "snapshots", ".incoming-"));
   let contentHash: string;
