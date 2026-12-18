@@ -83,6 +83,7 @@ It is off unless the worker has `GATE_AI_REVIEW=claude`. It makes one Claude API
 | Lockfiles, readme, licence, styles, fonts, images | Not sent, and not treated as a gap |
 | Everything else, such as CSV, Excel, JSON, text, `.env` and notebooks | Not sent, not even the name. A person must check them, so the review is incomplete |
 
+- Data files always go to a person, even though many tools will have some. This was decided on 2026-12-18: sending them risks client data reaching the provider.
 - Nothing is sent if the secret scan failed or found anything. The worker checks this when it queues the review and again just before sending.
 - The declaration is not sent, because a purpose can name a client.
 - Each file must still match the hash that was scanned. Over 500 KB of source goes to a person; nothing is cut short.
