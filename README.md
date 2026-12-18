@@ -81,3 +81,7 @@ In: portal, intake, scanning, AI reviewer, policy rules, human sign-off, audit v
 Out: company sign-in, cloud queue, live ticketing, low-code platform exports, running submitted code.
 
 All sample tools and data are invented. Do not submit real client material.
+
+## Licence
+
+[Apache License 2.0](LICENSE). The Gitleaks rules in `config/gitleaks.toml` are MIT-licensed; see [config/GITLEAKS-LICENSE](config/GITLEAKS-LICENSE).
